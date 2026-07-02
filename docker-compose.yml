@@ -1,0 +1,57 @@
+# Local dev environment — backend + Postgres
+# Usage:
+#   cp .env.example .env       # fill in real values
+#   docker compose up -d
+#   open http://localhost:5002/docs
+#
+# Frontend runs separately:
+#   cd frontend && npm install && npm run dev
+
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: cv_mvp_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: cv_assistant
+    ports:
+      # Host 5435 → tránh đụng PostgreSQL hệ thống (thường chiếm 5432).
+      # Backend trong compose vẫn nối qua mạng nội bộ db:5432, không ảnh hưởng.
+      - "5435:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./backend/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: cv_mvp_backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "5002:5002"
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/cv_assistant
+      BACKEND_PORT: 5002
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-replace-me}
+      CHAT_GROQ_API_KEY: ${CHAT_GROQ_API_KEY:-}
+      CHAT_GROQ_MODEL: ${CHAT_GROQ_MODEL:-llama-3.3-70b-versatile}
+      CHAT_USE_GROQ: ${CHAT_USE_GROQ:-True}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:5173}
+    volumes:
+      # Hot reload code changes during dev (comment out for production-like test)
+      - ./backend:/app
+
+volumes:
+  postgres_data:
+    name: cv_mvp_postgres_data
